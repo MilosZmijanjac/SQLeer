@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="SQLeer — local-first SQL schema diff, migration safety, formatting, query analysis, parameterization, and seed generation.">
+  <meta name="theme-color" content="#0b1020">
+  <title>SQLeer — Understand SQL before running it</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="Main navigation">
+      <div class="brand">
+        <div class="brand-mark">SQ</div>
+        <div><strong>SQLeer</strong><span>SQL safety studio</span></div>
+      </div>
+      <nav id="main-nav">
+        <button class="nav-item active" data-view="schema"><span>◫</span> Schema diff</button>
+        <button class="nav-item" data-view="doctor"><span>✚</span> Query doctor</button>
+        <button class="nav-item" data-view="format"><span>≡</span> Formatter</button>
+        <button class="nav-item" data-view="params"><span>{ }</span> Parameterizer</button>
+        <button class="nav-item" data-view="seed"><span>↧</span> JSON → INSERT</button>
+        <button class="nav-item" data-view="explain"><span>⌁</span> Explain viewer</button>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="privacy-note"><strong>Local only</strong><span>Your SQL never leaves this browser.</span></div>
+        <button class="ghost full" id="theme-toggle">☀ Light mode</button>
+      </div>
+    </aside>
+
+    <main>
+      <header class="topbar">
+        <div>
+          <h1 id="view-title">Schema diff</h1>
+          <p id="view-subtitle">Compare two DDL snapshots and generate conservative migration previews.</p>
+        </div>
+        <div class="top-actions">
+          <label class="select-label">Dialect
+            <select id="dialect">
+              <option value="mysql">MySQL 8+</option>
+              <option value="postgresql">PostgreSQL</option>
+              <option value="sqlserver">SQL Server</option>
+              <option value="sqlite">SQLite</option>
+            </select>
+          </label>
+          <button class="ghost" id="history-button">History <span id="history-count" class="badge">0</span></button>
+        </div>
+      </header>
+
+      <section class="view active" id="view-schema">
+        <div class="notice safe"><strong>Fail-closed generation.</strong> Ambiguous statements, unknown constraint names, unsafe backfills, and unsupported SQLite alterations are blocked rather than guessed.</div>
+        <div class="toolbar card compact">
+          <button class="primary" id="compare-btn">Compare schemas</button>
+          <button class="ghost" id="schema-sample-btn">Load safe sample</button>
+          <label class="switch"><input type="checkbox" id="case-sensitive"><span></span>Case-sensitive names</label>
+          <label class="switch danger-switch"><input type="checkbox" id="include-destructive"><span></span>Include destructive SQL</label>
+          <button class="ghost push" id="download-migration">Download migration</button>
+        </div>
+
+        <div class="editor-grid two">
+          <article class="editor-card card">
+            <div class="card-head"><div><span class="eyebrow">Baseline</span><h2>Current schema</h2></div><div class="head-actions"><button class="icon-btn" data-load-file="current-schema">Open</button><button class="icon-btn" data-copy="current-schema">Copy</button></div></div>
+            <textarea id="current-schema" spellcheck="false" aria-label="Current schema SQL"></textarea>
+            <div class="editor-foot"><span id="current-meta">0 tables</span><span id="current-status">Not parsed</span></div>
+          </article>
+          <article class="editor-card card">
+            <div class="card-head"><div><span class="eyebrow">Target</span><h2>Desired schema</h2></div><div class="head-actions"><button class="icon-btn" data-load-file="desired-schema">Open</button><button class="icon-btn" data-copy="desired-schema">Copy</button></div></div>
+            <textarea id="desired-schema" spellcheck="false" aria-label="Desired schema SQL"></textarea>
+            <div class="editor-foot"><span id="desired-meta">0 tables</span><span id="desired-status">Not parsed</span></div>
+          </article>
+        </div>
+
+        <div class="result-grid">
+          <section class="card summary-card">
+            <div class="card-head"><div><span class="eyebrow">Assessment</span><h2>Migration risk</h2></div><div id="risk-pill" class="risk-pill neutral">—</div></div>
+            <div class="risk-meter"><div id="risk-bar"></div></div>
+            <div id="summary-stats" class="stats-grid"><div><strong>0</strong><span>operations</span></div><div><strong>0</strong><span>blocked</span></div><div><strong>0</strong><span>warnings</span></div><div><strong>0</strong><span>renames</span></div></div>
+            <div id="operation-list" class="operation-list empty-state">Compare schemas to see a semantic change plan.</div>
+          </section>
+
+          <section class="card output-card">
+            <div class="card-head"><div><span class="eyebrow">Generated</span><h2>Forward migration</h2></div><div class="head-actions"><button class="icon-btn" id="copy-migration">Copy</button><button class="icon-btn" id="format-migration">Format</button></div></div>
+            <textarea id="migration-output" spellcheck="false" readonly aria-label="Generated migration SQL"></textarea>
+            <div class="tabs small-tabs"><button class="active" data-result-tab="issues">Safety notes</button><button data-result-tab="rollback">Rollback</button><button data-result-tab="mermaid">Mermaid ER</button></div>
+            <div id="result-issues" class="result-panel active"></div>
+            <div id="result-rollback" class="result-panel"><pre id="rollback-output"></pre></div>
+            <div id="result-mermaid" class="result-panel"><pre id="mermaid-output"></pre></div>
+          </section>
+        </div>
+
+        <section class="card schema-map-card">
+          <div class="card-head"><div><span class="eyebrow">Desired state</span><h2>Schema map</h2></div><button class="icon-btn" id="export-svg">Export SVG</button></div>
+          <div id="schema-map" class="schema-map empty-state">The parsed target schema will appear here.</div>
+        </section>
+      </section>
+
+      <section class="view" id="view-doctor">
+        <div class="tool-layout">
+          <article class="card editor-card tall">
+            <div class="card-head"><div><span class="eyebrow">Inspection only</span><h2>Paste a query</h2></div><button class="icon-btn" id="doctor-sample">Sample</button></div>
+            <textarea id="doctor-input" spellcheck="false" placeholder="SELECT ..."></textarea>
+            <div class="toolbar inline"><button class="primary" id="doctor-run">Analyze query</button><button class="ghost" data-copy="doctor-input">Copy</button></div>
+          </article>
+          <article class="card">
+            <div class="score-header"><div><span class="eyebrow">Heuristic review</span><h2>Query health</h2></div><div class="score-ring" id="doctor-score"><strong>—</strong><span>grade</span></div></div>
+            <div id="doctor-results" class="issue-list empty-state">Run the analyzer to check dangerous statements, NULL mistakes, nondeterministic paging, weak predicates, and common performance smells.</div>
+          </article>
+        </div>
+      </section>
+
+      <section class="view" id="view-format">
+        <div class="notice"><strong>Fail-closed formatting:</strong> Dollar-quoted bodies and string prefixes are preserved. Client directives, unterminated tokens, executable comments, and mode-dependent MySQL strings are rejected.</div>
+        <div class="toolbar card compact">
+          <button class="primary" id="format-run">Format SQL</button>
+          <label class="select-label">Keyword case<select id="keyword-case"><option value="upper">UPPERCASE</option><option value="lower">lowercase</option></select></label>
+          <label class="select-label">Indent<select id="indent-size"><option value="2">2 spaces</option><option value="4">4 spaces</option></select></label>
+          <button class="ghost" id="minify-run">Minify</button>
+          <button class="ghost push" data-copy="format-output">Copy output</button>
+        </div>
+        <div class="editor-grid two">
+          <article class="card editor-card tall"><div class="card-head"><h2>Input SQL</h2><button class="icon-btn" id="format-sample">Sample</button></div><textarea id="format-input" spellcheck="false"></textarea></article>
+          <article class="card editor-card tall"><div class="card-head"><h2>Formatted SQL</h2><span class="muted">Token-preserving · unsafe scripts rejected</span></div><textarea id="format-output" spellcheck="false" readonly></textarea></article>
+        </div>
+      </section>
+
+      <section class="view" id="view-params">
+        <div class="notice"><strong>Scope:</strong> SELECT, INSERT, UPDATE, DELETE, and WITH statements. DDL, existing positional placeholders, typed literals, query hints, and syntax-sensitive numeric positions are preserved or rejected rather than guessed.</div>
+        <div class="toolbar card compact"><button class="primary" id="params-run">Replace literals</button><button class="ghost" id="params-sample">Sample</button><button class="ghost push" data-copy="params-output">Copy SQL</button></div>
+        <div class="editor-grid two">
+          <article class="card editor-card tall"><div class="card-head"><h2>Literal SQL</h2></div><textarea id="params-input" spellcheck="false"></textarea></article>
+          <article class="card editor-card tall"><div class="card-head"><h2>Parameterized SQL</h2></div><textarea id="params-output" spellcheck="false" readonly></textarea><div class="code-block"><div class="code-label">Parameters</div><pre id="params-json"></pre></div></article>
+        </div>
+      </section>
+
+      <section class="view" id="view-seed">
+        <div class="notice"><strong>Literal safety:</strong> Unicode and backslashes use dialect-safe encoding. JSON numbers outside JavaScript’s exact range are rejected instead of rounded.</div>
+        <div class="toolbar card compact"><label class="field-label">Table name<input id="seed-table" value="users"></label><label class="field-label">Rows per statement<input id="seed-batch" type="number" min="1" max="1000" value="100"></label><button class="primary" id="seed-run">Generate INSERT</button><button class="ghost" id="seed-sample">Sample</button><button class="ghost push" data-copy="seed-output">Copy SQL</button></div>
+        <div class="editor-grid two">
+          <article class="card editor-card tall"><div class="card-head"><h2>JSON rows</h2><span class="muted">Objects and arrays are escaped safely</span></div><textarea id="seed-input" spellcheck="false"></textarea></article>
+          <article class="card editor-card tall"><div class="card-head"><h2>INSERT statements</h2></div><textarea id="seed-output" spellcheck="false" readonly></textarea></article>
+        </div>
+      </section>
+
+      <section class="view" id="view-explain">
+        <div class="notice"><strong>Supported plans:</strong> PostgreSQL <code>EXPLAIN (ANALYZE, FORMAT JSON)</code> and MySQL <code>EXPLAIN FORMAT=JSON</code>.</div>
+        <div class="toolbar card compact"><label class="select-label">Plan format<select id="plan-dialect"><option value="postgresql">PostgreSQL JSON</option><option value="mysql">MySQL JSON</option></select></label><button class="primary" id="explain-run">Visualize plan</button><button class="ghost" id="explain-sample">Sample</button></div>
+        <div class="tool-layout">
+          <article class="card editor-card tall"><div class="card-head"><h2>Plan JSON</h2></div><textarea id="explain-input" spellcheck="false"></textarea></article>
+          <article class="card"><div class="card-head"><div><span class="eyebrow">Normalized tree</span><h2>Execution plan</h2></div></div><div id="plan-tree" class="plan-tree empty-state">Paste a supported JSON plan.</div></article>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <dialog id="history-dialog">
+    <div class="dialog-head"><div><span class="eyebrow">Local browser storage</span><h2>Recent work</h2></div><button class="icon-btn" id="history-close">Close</button></div>
+    <div id="history-list" class="history-list"></div>
+    <div class="dialog-actions"><button class="danger ghost" id="history-clear">Clear history</button></div>
+  </dialog>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+  <input id="file-input" type="file" accept=".sql,.txt,.json" hidden>
+  <script src="sqleer-core.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
